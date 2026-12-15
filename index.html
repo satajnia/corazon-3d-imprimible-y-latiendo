@@ -1,0 +1,1210 @@
+```html
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corazón Humano 3D - Malla Octet-Truss & Impresión 3D</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #070b14;
+            color: #e2e8f0;
+            overflow: hidden;
+            user-select: none;
+        }
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Custom Scrollbar for Control Panel */
+        ::-webkit-scrollbar {
+            width: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(56, 189, 248, 0.4);
+            border-radius: 9999px;
+        }
+        /* Custom Range Sliders */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.8);
+            transition: transform 0.15s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #1e293b;
+            border-radius: 2px;
+        }
+        .glass-panel {
+            background: rgba(11, 17, 32, 0.82);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(56, 189, 248, 0.18);
+        }
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 12px rgba(244, 63, 94, 0.4); }
+            50% { box-shadow: 0 0 24px rgba(244, 63, 94, 0.85); }
+        }
+        .ecg-line {
+            stroke-dasharray: 200;
+            stroke-dashoffset: 200;
+            animation: dash 1.5s linear infinite;
+        }
+    </style>
+</head>
+<body class="w-screen h-screen relative">
+
+    <!-- Contenedor 3D Principal -->
+    <div id="canvas-container" class="w-full h-full absolute inset-0 z-0"></div>
+
+    <!-- Barra Superior (Header HUD) -->
+    <header class="absolute top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div class="glass-panel rounded-2xl px-4 py-2.5 pointer-events-auto flex items-center gap-3 shadow-xl">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-500 to-indigo-600 flex items-center justify-center shadow-lg">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"></path>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-sm sm:text-base font-bold tracking-tight text-white flex items-center gap-2">
+                    CardioLattice 3D
+                    <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30 mono">Octet-Truss</span>
+                </h1>
+                <p class="text-[11px] text-slate-400 hidden sm:block">Simulación Biomecánica • Flujo Hemodinámico • Exportación STL</p>
+            </div>
+        </div>
+
+        <!-- Monitor ECG y Estado en Vivo -->
+        <div class="glass-panel rounded-2xl px-4 py-2 pointer-events-auto flex items-center gap-4 shadow-xl">
+            <div class="flex flex-col">
+                <span class="text-[10px] uppercase tracking-wider text-slate-400">Fase Cardíaca</span>
+                <span id="phase-indicator" class="text-xs sm:text-sm font-semibold text-rose-400 mono">DIÁSTOLE (Llenado)</span>
+            </div>
+            <div class="h-7 w-[1px] bg-slate-700/70"></div>
+            <div class="flex items-center gap-2">
+                <div class="text-right">
+                    <div id="bpm-display" class="text-lg sm:text-xl font-bold text-white mono leading-none">72</div>
+                    <div class="text-[10px] text-slate-400 mono">BPM</div>
+                </div>
+                <canvas id="ecg-canvas" width="90" height="32" class="rounded bg-slate-900/80 border border-slate-800"></canvas>
+            </div>
+        </div>
+    </header>
+
+    <!-- Leyenda de Flujo Sanguíneo (Inferior Izquierda) -->
+    <div class="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-10 glass-panel rounded-2xl p-3 pointer-events-auto hidden md:block shadow-xl max-w-xs">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">Hemodinámica y Estructura</h3>
+        <div class="space-y-1.5 text-xs">
+            <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full bg-rose-500 shadow-[0_0_8px_#f43f5e]"></span>
+                <span class="text-slate-300">Sangre Oxigenada (Aurícula/Ventrículo Izq. y Aorta)</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full bg-blue-500 shadow-[0_0_8px_#3b82f6]"></span>
+                <span class="text-slate-300">Sangre Desoxigenada (Cava, Der. y Pulmonar)</span>
+            </div>
+            <div class="flex items-center gap-2 pt-1 border-t border-slate-800 text-[11px] text-slate-400 mono">
+                <span id="mesh-stats">Nodos: 0 | Puntales Octet: 0</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Botón Toggle Panel en Móvil -->
+    <button id="toggle-panel-btn" class="sm:hidden absolute bottom-3 right-3 z-20 glass-panel px-4 py-2.5 rounded-full text-xs font-semibold text-sky-300 border border-sky-500/40 shadow-lg">
+        ⚙️ Controles & STL
+    </button>
+
+    <!-- Panel Lateral de Control (Derecha) -->
+    <aside id="control-panel" class="fixed sm:absolute bottom-14 sm:bottom-auto sm:top-20 right-3 left-3 sm:left-auto sm:w-80 max-h-[75vh] sm:max-h-[calc(100vh-6rem)] overflow-y-auto glass-panel rounded-2xl p-4 z-10 shadow-2xl transition-all duration-300">
+        
+        <!-- Controles de Reproducción y Audio -->
+        <div class="mb-4">
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Simulación & Audio</span>
+                <span id="audio-status" class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 mono">Lub-Dub Listo</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <button id="btn-play-pause" class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold transition">
+                    <span id="play-icon">⏸</span> <span id="play-text">Pausar</span>
+                </button>
+                <button id="btn-sound" class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-semibold transition">
+                    <span id="sound-icon">🔇</span> <span id="sound-text">Activar Sonido</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Sliders Paramétricos -->
+        <div class="space-y-3.5 border-t border-slate-800 pt-3.5 mb-4">
+            <!-- Ritmo Cardíaco -->
+            <div>
+                <div class="flex justify-between text-xs mb-1">
+                    <label for="slider-bpm" class="text-slate-300 font-medium">Frecuencia Cardíaca</label>
+                    <span id="val-bpm" class="mono text-sky-400 font-semibold">72 BPM</span>
+                </div>
+                <input id="slider-bpm" type="range" min="35" max="180" value="72" class="w-full">
+            </div>
+
+            <!-- Grosor de Puntales (Para impresión 3D) -->
+            <div>
+                <div class="flex justify-between text-xs mb-1">
+                    <label for="slider-thickness" class="text-slate-300 font-medium">Grosor Puntales (3D Print)</label>
+                    <span id="val-thickness" class="mono text-sky-400 font-semibold">1.0x</span>
+                </div>
+                <input id="slider-thickness" type="range" min="0.5" max="2.2" step="0.1" value="1.0" class="w-full">
+            </div>
+
+            <!-- Densidad de Celda Octet-Truss -->
+            <div>
+                <div class="flex justify-between text-xs mb-1">
+                    <label for="slider-density" class="text-slate-300 font-medium">Resolución Malla Octet</label>
+                    <span id="val-density" class="mono text-sky-400 font-semibold">Media (12)</span>
+                </div>
+                <input id="slider-density" type="range" min="8" max="16" step="2" value="12" class="w-full">
+            </div>
+        </div>
+
+        <!-- Opciones de Visualización -->
+        <div class="space-y-2.5 border-t border-slate-800 pt-3.5 mb-4">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-1">Visualización Anatómica</span>
+            
+            <label class="flex items-center justify-between cursor-pointer p-2 rounded-xl bg-slate-900/60 hover:bg-slate-800/60 transition">
+                <span class="text-xs text-slate-200">Flechas de Flujo Sanguíneo</span>
+                <input id="toggle-arrows" type="checkbox" checked class="w-4 h-4 accent-sky-500 rounded">
+            </label>
+
+            <label class="flex items-center justify-between cursor-pointer p-2 rounded-xl bg-slate-900/60 hover:bg-slate-800/60 transition">
+                <span class="text-xs text-slate-200">Corte Transversal (Cámaras)</span>
+                <input id="toggle-cutaway" type="checkbox" class="w-4 h-4 accent-sky-500 rounded">
+            </label>
+
+            <label class="flex items-center justify-between cursor-pointer p-2 rounded-xl bg-slate-900/60 hover:bg-slate-800/60 transition">
+                <span class="text-xs text-slate-200">Esferas Nodales (Octa-Nodos)</span>
+                <input id="toggle-nodes" type="checkbox" checked class="w-4 h-4 accent-sky-500 rounded">
+            </label>
+
+            <!-- Presets de Cámara -->
+            <div class="grid grid-cols-3 gap-1.5 pt-1">
+                <button onclick="setCameraView('front')" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 transition">Frontal</button>
+                <button onclick="setCameraView('top')" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 transition">Superior</button>
+                <button onclick="setCameraView('side')" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 transition">Lateral</button>
+            </div>
+        </div>
+
+        <!-- Exportación para Impresión 3D y GitHub -->
+        <div class="border-t border-slate-800 pt-3.5 space-y-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 block">Impresión 3D & Repositorio</span>
+            
+            <button id="btn-export-stl" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-950/50 flex items-center justify-center gap-2 transition transform active:scale-95">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                </svg>
+                Descargar .STL (Impresión 3D)
+            </button>
+
+            <button id="btn-export-readme" class="w-full py-2 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-xs flex items-center justify-center gap-2 transition">
+                <svg class="w-4 h-4 text-sky-400" fill="currentColor" viewBox="0 0 24 24">
+                    <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"></path>
+                </svg>
+                Generar README.md para GitHub
+            </button>
+        </div>
+
+        <!-- Notificación interna (sin alert()) -->
+        <div id="toast-box" class="hidden mt-3 p-2.5 rounded-xl bg-sky-950/90 border border-sky-500/40 text-[11px] text-sky-200 text-center"></div>
+    </aside>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. VARIABLES GLOBALES Y ESTADO DE LA SIMULACIÓN
+         * ============================================================================
+         */
+        let scene, camera, renderer, controls;
+        let heartGroup, strutsMesh, nodesMesh, arrowsGroup;
+        let isPlaying = true;
+        let bpm = 72;
+        let strutThicknessScale = 1.0;
+        let gridResolution = 12; // Número de celdas FCC base
+        let showArrows = true;
+        let cutawayMode = false;
+        let showNodes = true;
+
+        // Datos estructurales de la malla Octet-Truss
+        let latticeNodes = [];   // { pos: THREE.Vector3, basePos: THREE.Vector3, region: 'left'|'right', zone: 'atria'|'ventricle'|'vessel', yNorm: number }
+        let latticeStruts = [];  // { idxA: number, idxB: number, region: 'left'|'right', baseMid: THREE.Vector3 }
+        let flowPaths = [];      // Rutas de flechas de flujo sanguíneo
+
+        // Variables de tiempo cardíaco y audio
+        let cardiacPhase = 0; // 0.0 a 1.0 por latido
+        let lastFrameTime = performance.now();
+        let audioCtx = null;
+        let soundEnabled = false;
+        let s1Triggered = false;
+        let s2Triggered = false;
+
+        // Paleta de colores anatómicos
+        const COLOR_OXYGENATED = new THREE.Color(0xf43f5e);   // Rojo arterial vibrante
+        const COLOR_OXY_HIGH = new THREE.Color(0xff758f);     // Brillo sistólico arterial
+        const COLOR_DEOXYGENATED = new THREE.Color(0x2563eb); // Azul venoso profundo
+        const COLOR_DEOXY_HIGH = new THREE.Color(0x60a5fa);   // Brillo sistólico venoso
+
+        /**
+         * ============================================================================
+         * 2. SINTETIZADOR DE AUDIO CARDÍACO (WEB AUDIO API - "LUB-DUB")
+         * ============================================================================
+         */
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        /**
+         * Genera el sonido acústico del corazón:
+         * type === 'lub' (S1: cierre válvulas mitral y tricúspide, más grave y largo)
+         * type === 'dub' (S2: cierre válvulas aórtica y pulmonar, más agudo y seco)
+         */
+        function playHeartSound(type) {
+            if (!soundEnabled || !audioCtx) return;
+
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            const filter = audioCtx.createBiquadFilter();
+
+            filter.type = 'lowpass';
+
+            if (type === 'lub') {
+                // S1: "Lub" (45 Hz -> 28 Hz)
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(52, now);
+                osc.frequency.exponentialRampToValueAtTime(26, now + 0.16);
+                filter.frequency.setValueAtTime(110, now);
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.75, now + 0.025);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                osc.start(now);
+                osc.stop(now + 0.2);
+            } else {
+                // S2: "Dub" (68 Hz -> 38 Hz)
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(72, now);
+                osc.frequency.exponentialRampToValueAtTime(36, now + 0.11);
+                filter.frequency.setValueAtTime(140, now);
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.55, now + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                osc.start(now);
+                osc.stop(now + 0.14);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 3. CAMPO DE DISTANCIA ANATÓMICO DEL CORAZÓN HUMANO (SDF / VOLUMEN)
+         * ============================================================================
+         * Evalúa si un punto 3D (x, y, z) pertenece a la pared miocárdica o grandes vasos,
+         * dejando cavidades huecas internas (ventrículos y aurículas) para ver el flujo.
+         */
+        function evaluateHeartAnatomy(x, y, z) {
+            // Coordenadas normalizadas aproximadas en rango [-1.8, 1.8]
+            // 1. Cono Ventricular Principal (inclinado hacia la izquierda +X y abajo -Y)
+            const vx = x - 0.12 * (0.4 - y);
+            const vz = z * 1.18;
+            // Perfil ventricular: más ancho arriba (y=0.3), afilado en el ápice (y=-1.35)
+            const vyNorm = (y + 1.35) / 1.75; // 0 en ápice, 1 en base auricular
+            let inVentricleWall = false;
+            let inAtriaWall = false;
+            let inVessels = false;
+
+            if (vyNorm >= 0 && vyNorm <= 1.05) {
+                const radiusProfile = Math.pow(Math.sin(Math.min(1, vyNorm) * Math.PI * 0.72), 0.65) * 1.05;
+                const distVent = Math.sqrt(vx * vx + vz * vz);
+                
+                // Pared externa del corazón
+                const outerShell = distVent <= radiusProfile;
+                
+                // Cavidades internas (Ventrículo Izquierdo en x > 0.08, Ventrículo Derecho en x < -0.08)
+                const leftCavityDist = Math.sqrt(Math.pow((vx - 0.28) * 1.35, 2) + Math.pow(vz * 1.35, 2));
+                const rightCavityDist = Math.sqrt(Math.pow((vx + 0.30) * 1.35, 2) + Math.pow(vz * 1.35, 2));
+                
+                const inCavity = (vyNorm > 0.18 && vyNorm < 0.88) && 
+                                 (leftCavityDist < radiusProfile * 0.44 || rightCavityDist < radiusProfile * 0.42);
+
+                if (outerShell && !inCavity) {
+                    inVentricleWall = true;
+                }
+            }
+
+            // 2. Aurículas (Izquierda y Derecha en y ∈ [0.25, 0.95])
+            const distLeftAtrium = Math.sqrt(Math.pow((x - 0.48) * 1.2, 2) + Math.pow((y - 0.55) * 1.3, 2) + Math.pow((z + 0.1) * 1.2, 2));
+            const distRightAtrium = Math.sqrt(Math.pow((x + 0.52) * 1.2, 2) + Math.pow((y - 0.52) * 1.3, 2) + Math.pow((z - 0.05) * 1.2, 2));
+            
+            if ((distLeftAtrium < 0.56 && distLeftAtrium > 0.26) || (distRightAtrium < 0.58 && distRightAtrium > 0.28)) {
+                inAtriaWall = true;
+            }
+
+            // 3. Cayado Aórtico (sale del centro-izquierda hacia arriba y curva atrás)
+            const aortaAngle = Math.atan2(y - 0.75, x - 0.05);
+            if (y > 0.55 && y < 1.55) {
+                const archCenterY = 0.75;
+                const archRadius = 0.48;
+                const distToArchCurve = Math.abs(Math.sqrt(Math.pow(x - 0.05, 2) + Math.pow(y - archCenterY, 2)) - archRadius);
+                const tubeDist = Math.sqrt(distToArchCurve * distToArchCurve + Math.pow(z + 0.05, 2));
+                if (tubeDist < 0.24 && tubeDist > 0.09 && y >= 0.65) {
+                    inVessels = true;
+                }
+            }
+
+            // 4. Vena Cava Superior (tubo vertical derecho x ≈ -0.52, y ∈ [0.65, 1.55])
+            const cavaDist = Math.sqrt(Math.pow(x + 0.52, 2) + Math.pow(z + 0.08, 2));
+            if (y >= 0.65 && y <= 1.52 && cavaDist < 0.21 && cavaDist > 0.08) {
+                inVessels = true;
+            }
+
+            // 5. Tronco Pulmonar (sale adelante y se bifurca)
+            const pulmDist = Math.sqrt(Math.pow(x + 0.12, 2) + Math.pow(z - 0.36, 2));
+            if (y >= 0.45 && y <= 1.18 && pulmDist < 0.20 && pulmDist > 0.08) {
+                inVessels = true;
+            }
+
+            const inside = inVentricleWall || inAtriaWall || inVessels;
+            if (!inside) return null;
+
+            // Determinar región hemodinámica (Oxigenada = izquierda/aorta, Desoxigenada = derecha/cava/pulmonar)
+            let region = (x >= -0.02 && !(z > 0.24 && y > 0.45)) ? 'left' : 'right';
+            // Corrección específica para vena cava y tronco pulmonar
+            if (cavaDist < 0.25 && y > 0.6) region = 'right';
+            if (pulmDist < 0.25 && y > 0.4) region = 'right';
+
+            let zone = 'ventricle';
+            if (inVessels) zone = 'vessel';
+            else if (inAtriaWall && y > 0.32) zone = 'atria';
+
+            return { region, zone };
+        }
+
+        /**
+         * ============================================================================
+         * 4. GENERADOR DE MALLA ESPACIAL OCTET-TRUSS (CELDA FCC + CONECTIVIDAD 12-VECINOS)
+         * ============================================================================
+         * Una estructura Octet-Truss está formada por una red Cúbica Centrada en las Caras (FCC),
+         * donde cada nodo se conecta con sus 12 vecinos más cercanos formando octaedros y tetraedros.
+         */
+        function buildOctetTrussHeart(resolution) {
+            latticeNodes = [];
+            latticeStruts = [];
+
+            const bounds = 1.65;
+            const step = (bounds * 2) / resolution;
+            const halfStep = step * 0.5;
+            const nodeMap = new Map();
+
+            // Helper para registrar nodos únicos con clave entera
+            function getOrAddNode(ix, iy, iz, pos) {
+                // Si está en modo corte transversal, recortar la mitad frontal (z > 0.05)
+                if (cutawayMode && pos.z > 0.05) return -1;
+
+                const info = evaluateHeartAnatomy(pos.x, pos.y, pos.z);
+                if (!info) return -1;
+
+                const key = `${ix},${iy},${iz}`;
+                if (nodeMap.has(key)) return nodeMap.get(key);
+
+                const idx = latticeNodes.length;
+                latticeNodes.push({
+                    pos: pos.clone(),
+                    basePos: pos.clone(),
+                    region: info.region,
+                    zone: info.zone,
+                    yNorm: (pos.y + 1.4) / 3.0
+                });
+                nodeMap.set(key, idx);
+                return idx;
+            }
+
+            // Paso 1: Generar puntos de red FCC (vértices cúbicos + centros de caras)
+            // Usamos coordenadas enteras dobladas (2x) para indexar exactamente esquinas y centros de cara
+            const N = Math.ceil(bounds / halfStep);
+            for (let ix = -N; ix <= N; ix++) {
+                for (let iy = -N; iy <= N; iy++) {
+                    for (let iz = -N; iz <= N; iz++) {
+                        // Condición exacta de red FCC: (ix + iy + iz) es par
+                        if (((ix + iy + iz) & 1) !== 0) continue;
+
+                        const pos = new THREE.Vector3(ix * halfStep, iy * halfStep, iz * halfStep);
+                        getOrAddNode(ix, iy, iz, pos);
+                    }
+                }
+            }
+
+            // Paso 2: Conectar cada nodo FCC con sus 12 vecinos más cercanos (puntales del Octet-Truss)
+            // En coordenadas enteras dobladas, los 12 vecinos están a distancia (±1, ±1, 0), (±1, 0, ±1), (0, ±1, ±1)
+            const neighborOffsets = [
+                [1, 1, 0], [1, -1, 0], [1, 0, 1], [1, 0, -1], [0, 1, 1], [0, 1, -1]
+            ];
+
+            nodeMap.forEach((idxA, key) => {
+                const [ix, iy, iz] = key.split(',').map(Number);
+
+                for (const [dx, dy, dz] of neighborOffsets) {
+                    const nKey = `${ix + dx},${iy + dy},${iz + dz}`;
+                    if (nodeMap.has(nKey)) {
+                        const idxB = nodeMap.get(nKey);
+                        const nodeA = latticeNodes[idxA];
+                        const nodeB = latticeNodes[idxB];
+
+                        // Evitar puentes no anatómicos entre aurículas y vasos separados
+                        const dist = nodeA.basePos.distanceTo(nodeB.basePos);
+                        if (dist <= step * 0.75) {
+                            latticeStruts.push({
+                                idxA,
+                                idxB,
+                                region: (nodeA.region === 'left' && nodeB.region === 'left') ? 'left' : 'right',
+                                baseMid: nodeA.basePos.clone().add(nodeB.basePos).multiplyScalar(0.5)
+                            });
+                        }
+                    }
+                }
+            });
+
+            // Actualizar contador UI
+            document.getElementById('mesh-stats').textContent = 
+                `Nodos: ${latticeNodes.length} | Puntales Octet: ${latticeStruts.length}`;
+
+            createInstancedMeshes(step);
+        }
+
+        /**
+         * ============================================================================
+         * 5. CREACIÓN DE GEOMETRÍAS INSTANCIADAS DE ALTO RENDIMIENTO (THREE.JS)
+         * ============================================================================
+         */
+        function createInstancedMeshes(cellStep) {
+            // Limpiar mallas anteriores si existen
+            if (strutsMesh) {
+                heartGroup.remove(strutsMesh);
+                strutsMesh.geometry.dispose();
+                strutsMesh.material.dispose();
+            }
+            if (nodesMesh) {
+                heartGroup.remove(nodesMesh);
+                nodesMesh.geometry.dispose();
+                nodesMesh.material.dispose();
+            }
+
+            const baseRadius = cellStep * 0.085 * strutThicknessScale;
+
+            // Geometría cilíndrica de 6 lados para los puntales (ligera, sólida y limpia para impresión 3D)
+            const strutGeo = new THREE.CylinderGeometry(baseRadius, baseRadius, 1, 6, 1);
+            const strutMat = new THREE.MeshStandardMaterial({
+                roughness: 0.32,
+                metalness: 0.25,
+                emissive: new THREE.Color(0x110508),
+                emissiveIntensity: 0.4
+            });
+
+            strutsMesh = new THREE.InstancedMesh(strutGeo, strutMat, latticeStruts.length);
+            strutsMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+            // Colorear instancias iniciales
+            for (let i = 0; i < latticeStruts.length; i++) {
+                const col = latticeStruts[i].region === 'left' ? COLOR_OXYGENATED : COLOR_DEOXYGENATED;
+                strutsMesh.setColorAt(i, col);
+            }
+            if (strutsMesh.instanceColor) strutsMesh.instanceColor.needsUpdate = true;
+            heartGroup.add(strutsMesh);
+
+            // Esferas en los nodos Octet-Truss (mejoran la unión estructural para impresión 3D)
+            const nodeGeo = new THREE.IcosahedronGeometry(baseRadius * 1.45, 1);
+            const nodeMat = new THREE.MeshStandardMaterial({
+                roughness: 0.25,
+                metalness: 0.35
+            });
+
+            nodesMesh = new THREE.InstancedMesh(nodeGeo, nodeMat, latticeNodes.length);
+            nodesMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            nodesMesh.visible = showNodes;
+
+            for (let i = 0; i < latticeNodes.length; i++) {
+                const col = latticeNodes[i].region === 'left' ? COLOR_OXYGENATED : COLOR_DEOXYGENATED;
+                nodesMesh.setColorAt(i, col);
+            }
+            if (nodesMesh.instanceColor) nodesMesh.instanceColor.needsUpdate = true;
+            heartGroup.add(nodesMesh);
+
+            // Posicionar inmediatamente
+            updateLatticeTransforms(0, 0);
+        }
+
+        /**
+         * ============================================================================
+         * 6. FLECHAS ANIMADAS DE FLUJO SANGUÍNEO (HEMODINÁMICA 3D)
+         * ============================================================================
+         */
+        function buildBloodFlowArrows() {
+            if (arrowsGroup) {
+                heartGroup.remove(arrowsGroup);
+            }
+            arrowsGroup = new THREE.Group();
+            flowPaths = [];
+
+            // Definición de las 4 rutas hemodinámicas principales
+            const routes = [
+                {
+                    name: 'Vena Cava -> Aurícula Derecha',
+                    color: 0x38bdf8,
+                    points: [
+                        new THREE.Vector3(-0.52, 1.55, -0.08),
+                        new THREE.Vector3(-0.52, 0.95, -0.05),
+                        new THREE.Vector3(-0.50, 0.48, 0.05)
+                    ]
+                },
+                {
+                    name: 'Ventrículo Derecho -> Tronco Pulmonar',
+                    color: 0x60a5fa,
+                    points: [
+                        new THREE.Vector3(-0.35, -0.35, 0.08),
+                        new THREE.Vector3(-0.22, 0.25, 0.28),
+                        new THREE.Vector3(-0.12, 1.25, 0.38)
+                    ]
+                },
+                {
+                    name: 'Aurícula Izquierda -> Ventrículo Izquierdo',
+                    color: 0xfb7185,
+                    points: [
+                        new THREE.Vector3(0.55, 0.72, -0.10),
+                        new THREE.Vector3(0.42, 0.25, 0.02),
+                        new THREE.Vector3(0.28, -0.55, 0.05)
+                    ]
+                },
+                {
+                    name: 'Ventrículo Izquierdo -> Cayado Aórtico',
+                    color: 0xf43f5e,
+                    points: [
+                        new THREE.Vector3(0.25, -0.45, 0.05),
+                        new THREE.Vector3(0.15, 0.45, 0.00),
+                        new THREE.Vector3(0.05, 1.22, -0.05),
+                        new THREE.Vector3(-0.35, 1.15, -0.15)
+                    ]
+                }
+            ];
+
+            routes.forEach(route => {
+                const curve = new THREE.CatmullRomCurve3(route.points);
+                
+                // Tubo guía translúcido del flujo
+                const tubeGeo = new THREE.TubeGeometry(curve, 24, 0.022, 8, false);
+                const tubeMat = new THREE.MeshBasicMaterial({
+                    color: route.color,
+                    transparent: true,
+                    opacity: 0.35
+                });
+                const tubeMesh = new THREE.Mesh(tubeGeo, tubeMat);
+                arrowsGroup.add(tubeMesh);
+
+                // 3 flechas cónicas viajando a lo largo de la curva
+                const arrowCones = [];
+                for (let k = 0; k < 3; k++) {
+                    const coneGeo = new THREE.ConeGeometry(0.068, 0.17, 10);
+                    coneGeo.rotateX(Math.PI / 2); // Alinear eje con lookAt
+                    const coneMat = new THREE.MeshStandardMaterial({
+                        color: route.color,
+                        emissive: route.color,
+                        emissiveIntensity: 0.85,
+                        roughness: 0.2
+                    });
+                    const cone = new THREE.Mesh(coneGeo, coneMat);
+                    arrowsGroup.add(cone);
+                    arrowCones.push({ mesh: cone, offset: k / 3 });
+                }
+
+                flowPaths.push({ curve, cones: arrowCones });
+            });
+
+            arrowsGroup.visible = showArrows;
+            heartGroup.add(arrowsGroup);
+        }
+
+        /**
+         * ============================================================================
+         * 7. CINEMÁTICA DEL LATIDO CARDÍACO (SÍSTOLE AURICULAR Y VENTRICULAR)
+         * ============================================================================
+         */
+        const dummyObj = new THREE.Object3D();
+        const upVec = new THREE.Vector3(0, 1, 0);
+        const dirVec = new THREE.Vector3();
+        const midVec = new THREE.Vector3();
+        const quat = new THREE.Quaternion();
+        const tempColor = new THREE.Color();
+
+        function updateLatticeTransforms(atrialPulse, ventricularPulse) {
+            if (!strutsMesh || !nodesMesh) return;
+
+            // 1. Deformar posiciones de nodos según onda de contracción fisiológica
+            for (let i = 0; i < latticeNodes.length; i++) {
+                const n = latticeNodes[i];
+                const bp = n.basePos;
+
+                let radialScale = 1.0;
+                let twistAngle = 0.0;
+                let verticalLift = 0.0;
+
+                if (n.zone === 'atria') {
+                    // Contracción auricular (pre-sístole)
+                    radialScale = 1.0 - atrialPulse * 0.14;
+                } else if (n.zone === 'ventricle') {
+                    // Sístole ventricular: contracción radial + torsión helicoidal del ápice
+                    const apexFactor = Math.max(0, 1.0 - (bp.y + 1.35) / 1.75);
+                    radialScale = 1.0 - ventricularPulse * (0.16 + apexFactor * 0.06);
+                    twistAngle = ventricularPulse * 0.14 * apexFactor;
+                    verticalLift = ventricularPulse * 0.07 * apexFactor;
+                } else if (n.zone === 'vessel') {
+                    // Expansión elástica de la aorta y arteria pulmonar durante eyección
+                    radialScale = 1.0 + ventricularPulse * 0.09;
+                }
+
+                // Aplicar torsión alrededor del eje Y y contracción radial
+                const cosT = Math.cos(twistAngle);
+                const sinT = Math.sin(twistAngle);
+                const rx = bp.x * cosT - bp.z * sinT;
+                const rz = bp.x * sinT + bp.z * cosT;
+
+                n.pos.set(
+                    rx * radialScale,
+                    bp.y + verticalLift,
+                    rz * radialScale
+                );
+
+                // Actualizar matriz de nodo
+                dummyObj.position.copy(n.pos);
+                dummyObj.rotation.set(0, 0, 0);
+                dummyObj.scale.setScalar(1);
+                dummyObj.updateMatrix();
+                nodesMesh.setMatrixAt(i, dummyObj.matrix);
+            }
+            nodesMesh.instanceMatrix.needsUpdate = true;
+
+            // 2. Actualizar matrices y brillo hemodinámico de cada puntal Octet-Truss
+            for (let i = 0; i < latticeStruts.length; i++) {
+                const s = latticeStruts[i];
+                const pA = latticeNodes[s.idxA].pos;
+                const pB = latticeNodes[s.idxB].pos;
+
+                midVec.addVectors(pA, pB).multiplyScalar(0.5);
+                dirVec.subVectors(pB, pA);
+                const len = dirVec.length();
+
+                if (len > 0.0001) {
+                    dirVec.divideScalar(len);
+                    quat.setFromUnitVectors(upVec, dirVec);
+                }
+
+                dummyObj.position.copy(midVec);
+                dummyObj.quaternion.copy(quat);
+                dummyObj.scale.set(1, len, 1);
+                dummyObj.updateMatrix();
+                strutsMesh.setMatrixAt(i, dummyObj.matrix);
+
+                // Pulso luminoso sincronizado con presión sistólica
+                if (s.region === 'left') {
+                    tempColor.lerpColors(COLOR_OXYGENATED, COLOR_OXY_HIGH, ventricularPulse * 0.85);
+                } else {
+                    tempColor.lerpColors(COLOR_DEOXYGENATED, COLOR_DEOXY_HIGH, ventricularPulse * 0.85);
+                }
+                strutsMesh.setColorAt(i, tempColor);
+            }
+            strutsMesh.instanceMatrix.needsUpdate = true;
+            if (strutsMesh.instanceColor) strutsMesh.instanceColor.needsUpdate = true;
+        }
+
+        function updateBloodArrows(phase) {
+            if (!arrowsGroup || !showArrows) return;
+
+            flowPaths.forEach(path => {
+                path.cones.forEach(item => {
+                    // Velocidad modulada por el bombeo sistólico
+                    const t = (phase * 1.5 + item.offset) % 1.0;
+                    const pos = path.curve.getPointAt(t);
+                    const tangent = path.curve.getTangentAt(t);
+                    
+                    item.mesh.position.copy(pos);
+                    item.mesh.lookAt(pos.clone().add(tangent));
+                });
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 8. EXPORTADOR STL BINARIO PARA IMPRESIÓN 3D (MANIFOLD OCTET-TRUSS)
+         * ============================================================================
+         * Genera una malla triangular cerrada (cilindros de puntales + esferas nodales)
+         * en formato STL Binario estándar compatible con Cura, PrusaSlicer y Bambu Studio.
+         */
+        function exportHeartToBinarySTL() {
+            showToast("Generando geometría STL para impresión 3D...");
+
+            setTimeout(() => {
+                try {
+                    const scaleMM = 45.0; // Escala final: ~125 mm de altura (tamaño real anatómico)
+                    const cellStep = (1.65 * 2) / gridResolution;
+                    const radius = cellStep * 0.095 * strutThicknessScale * scaleMM;
+
+                    const radialSegs = 6;
+                    const triangles = [];
+
+                    // Helper para añadir triángulo con su normal calculada
+                    function pushTriangle(v1, v2, v3) {
+                        const e1 = new THREE.Vector3().subVectors(v2, v1);
+                        const e2 = new THREE.Vector3().subVectors(v3, v1);
+                        const normal = new THREE.Vector3().crossVectors(e1, e2).normalize();
+                        triangles.push({ normal, v1, v2, v3 });
+                    }
+
+                    // 1. Convertir cada puntal Octet-Truss en un prisma hexagonal cerrado
+                    latticeStruts.forEach(s => {
+                        const pA = latticeNodes[s.idxA].basePos.clone().multiplyScalar(scaleMM);
+                        const pB = latticeNodes[s.idxB].basePos.clone().multiplyScalar(scaleMM);
+                        const axis = new THREE.Vector3().subVectors(pB, pA);
+                        const len = axis.length();
+                        if (len < 0.01) return;
+
+                        axis.normalize();
+                        const ref = Math.abs(axis.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+                        const u = new THREE.Vector3().crossVectors(axis, ref).normalize();
+                        const v = new THREE.Vector3().crossVectors(axis, u).normalize();
+
+                        const ringA = [];
+                        const ringB = [];
+                        for (let i = 0; i < radialSegs; i++) {
+                            const theta = (i / radialSegs) * Math.PI * 2;
+                            const offset = u.clone().multiplyScalar(Math.cos(theta) * radius)
+                                .add(v.clone().multiplyScalar(Math.sin(theta) * radius));
+                            ringA.push(pA.clone().add(offset));
+                            ringB.push(pB.clone().add(offset));
+                        }
+
+                        for (let i = 0; i < radialSegs; i++) {
+                            const next = (i + 1) % radialSegs;
+                            // Caras laterales
+                            pushTriangle(ringA[i], ringB[i], ringB[next]);
+                            pushTriangle(ringA[i], ringB[next], ringA[next]);
+                            // Tapas extremas para asegurar solidez manifold
+                            pushTriangle(pA, ringA[next], ringA[i]);
+                            pushTriangle(pB, ringB[i], ringB[next]);
+                        }
+                    });
+
+                    // 2. Añadir nodos octaédricos en cada vértice para reforzar uniones 3D
+                    const nodeR = radius * 1.38;
+                    latticeNodes.forEach(n => {
+                        const c = n.basePos.clone().multiplyScalar(scaleMM);
+                        const top = new THREE.Vector3(c.x, c.y + nodeR, c.z);
+                        const bot = new THREE.Vector3(c.x, c.y - nodeR, c.z);
+                        const px = new THREE.Vector3(c.x + nodeR, c.y, c.z);
+                        const nx = new THREE.Vector3(c.x - nodeR, c.y, c.z);
+                        const pz = new THREE.Vector3(c.x, c.y, c.z + nodeR);
+                        const nz = new THREE.Vector3(c.x, c.y, c.z - nodeR);
+
+                        pushTriangle(top, pz, px);
+                        pushTriangle(top, px, nz);
+                        pushTriangle(top, nz, nx);
+                        pushTriangle(top, nx, pz);
+                        pushTriangle(bot, px, pz);
+                        pushTriangle(bot, nz, px);
+                        pushTriangle(bot, nx, nz);
+                        pushTriangle(bot, pz, nx);
+                    });
+
+                    // Construir ArrayBuffer Binario STL (84 bytes cabecera + 50 bytes por triángulo)
+                    const totalTriangles = triangles.length;
+                    const buffer = new ArrayBuffer(84 + totalTriangles * 50);
+                    const view = new DataView(buffer);
+
+                    // Cabecera ASCII de 80 bytes
+                    const headerText = "CardioLattice 3D - Octet-Truss Human Heart STL";
+                    for (let i = 0; i < headerText.length; i++) {
+                        view.setUint8(i, headerText.charCodeAt(i));
+                    }
+                    view.setUint32(80, totalTriangles, true);
+
+                    let offset = 84;
+                    for (let i = 0; i < totalTriangles; i++) {
+                        const t = triangles[i];
+                        view.setFloat32(offset, t.normal.x, true); offset += 4;
+                        view.setFloat32(offset, t.normal.y, true); offset += 4;
+                        view.setFloat32(offset, t.normal.z, true); offset += 4;
+
+                        [t.v1, t.v2, t.v3].forEach(v => {
+                            view.setFloat32(offset, v.x, true); offset += 4;
+                            view.setFloat32(offset, v.y, true); offset += 4;
+                            view.setFloat32(offset, v.z, true); offset += 4;
+                        });
+
+                        view.setUint16(offset, 0, true); offset += 2;
+                    }
+
+                    // Descargar archivo
+                    const blob = new Blob([buffer], { type: 'application/octet-stream' });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = `Corazon_OctetTruss_Res${gridResolution}.stl`;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    URL.revokeObjectURL(url);
+
+                    showToast(`✅ STL exportado (${totalTriangles.toLocaleString()} triángulos). Listo para Slicer 3D.`);
+                } catch (err) {
+                    console.error(err);
+                    showToast("❌ Error al exportar STL.");
+                }
+            }, 60);
+        }
+
+        /**
+         * Genera y descarga un archivo README.md profesional listo para publicar en GitHub
+         */
+        function exportGitHubReadme() {
+            const readmeContent = `# 🫀 CardioLattice 3D — Corazón Humano en Malla Octet-Truss
+
+Simulación interactiva en 3D de un corazón humano latiendo construido mediante una **estructura reticular espacial Octet-Truss** (celda cúbica centrada en las caras FCC con conectividad de 12 vecinos), con síntesis de sonido cardíaco en tiempo real (*Lub-Dub*), visualización de flujo sanguíneo y exportación directa a **STL** para impresión 3D.
+
+## ✨ Características Principales
+- **Arquitectura Octet-Truss Paramétrica**: Generación procedural de nodos y puntales formando octaedros y tetraedros de alta resistencia estructural y bajo peso.
+- **Biomecánica Cardíaca (Sístole y Diástole)**: Contracción auricular y torsión sistólica ventricular sincronizadas con un monitor ECG en vivo.
+- **Hemodinámica 3D**: Diferenciación cromática entre sangre oxigenada (rojo arterial) y desoxigenada (azul venoso) con flechas direccionales animadas.
+- **Sonido Sintetizado (Web Audio API)**: Simulación acústica de los tonos cardíacos **S1 ("Lub")** y **S2 ("Dub")** sin archivos externos.
+- **Listo para Impresión 3D (.STL)**: Exportador integrado de malla sólida manifold escalada en milímetros.
+
+## 🖨️ Recomendaciones de Impresión 3D
+- **Tecnología ideal**: Resina (SLA/DLP/MSLA) o FDM con boquilla de 0.4 mm.
+- **Soportes**: Soportes tipo árbol (*Tree Supports*) tocando solo la placa de construcción.
+- **Escala**: Exportado a ~125 mm de altura (ajustable en Cura / PrusaSlicer / Bambu Studio).
+
+## 🚀 Despliegue en GitHub Pages
+1. Sube el archivo \`index.html\` a la raíz de tu repositorio en GitHub.
+2. Ve a **Settings > Pages** y selecciona la rama \`main\` / carpeta \`root\`.
+3. ¡Listo! Tu simulación 3D funcionará directamente en el navegador sin dependencias de servidor.
+`;
+            const blob = new Blob([readmeContent], { type: 'text/markdown;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'README.md';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+
+            showToast("📄 Archivo README.md descargado para tu repositorio GitHub.");
+        }
+
+        /**
+         * ============================================================================
+         * 9. MONITOR ECG 2D EN TIEMPO REAL
+         * ============================================================================
+         */
+        const ecgCanvas = document.getElementById('ecg-canvas');
+        const ecgCtx = ecgCanvas.getContext('2d');
+        const ecgHistory = new Array(90).fill(16);
+
+        function drawECG(phase) {
+            // Calcular voltaje ECG sintético (Onda P, Complejo QRS, Onda T)
+            let yVal = 18;
+            if (phase > 0.05 && phase < 0.14) {
+                // Onda P (despolarización auricular)
+                yVal -= Math.sin(((phase - 0.05) / 0.09) * Math.PI) * 4;
+            } else if (phase >= 0.18 && phase < 0.21) {
+                // Onda Q
+                yVal += 3;
+            } else if (phase >= 0.21 && phase < 0.26) {
+                // Pico R (Sístole ventricular)
+                yVal -= Math.sin(((phase - 0.21) / 0.05) * Math.PI) * 14;
+            } else if (phase >= 0.26 && phase < 0.30) {
+                // Onda S
+                yVal += 5;
+            } else if (phase >= 0.42 && phase < 0.58) {
+                // Onda T (repolarización)
+                yVal -= Math.sin(((phase - 0.42) / 0.16) * Math.PI) * 5;
+            }
+
+            ecgHistory.push(yVal);
+            ecgHistory.shift();
+
+            ecgCtx.clearRect(0, 0, ecgCanvas.width, ecgCanvas.height);
+            ecgCtx.strokeStyle = '#fb7185';
+            ecgCtx.lineWidth = 1.6;
+            ecgCtx.beginPath();
+            for (let i = 0; i < ecgHistory.length; i++) {
+                if (i === 0) ecgCtx.moveTo(i, ecgHistory[i]);
+                else ecgCtx.lineTo(i, ecgHistory[i]);
+            }
+            ecgCtx.stroke();
+        }
+
+        /**
+         * ============================================================================
+         * 10. INICIALIZACIÓN DE ESCENA THREE.JS Y CONTROLES UI
+         * ============================================================================
+         */
+        function initThreeJS() {
+            const container = document.getElementById('canvas-container');
+
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x070b14, 0.14);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0.3, 0.2, 4.3);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.25;
+            container.appendChild(renderer.domElement);
+
+            // Controles Orbitales (Ratón y Táctil)
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.minDistance = 1.8;
+            controls.maxDistance = 8.5;
+
+            // Iluminación Médica / Estudio 3D
+            const ambientLight = new THREE.AmbientLight(0x334155, 1.3);
+            scene.add(ambientLight);
+
+            const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
+            keyLight.position.set(3, 4, 4);
+            scene.add(keyLight);
+
+            const rimLightLeft = new THREE.PointLight(0xf43f5e, 1.8, 10);
+            rimLightLeft.position.set(2.5, -1, 2);
+            scene.add(rimLightLeft);
+
+            const rimLightRight = new THREE.PointLight(0x3b82f6, 1.8, 10);
+            rimLightRight.position.set(-2.5, 1.5, -2);
+            scene.add(rimLightRight);
+
+            // Rejilla base sutil de ingeniería
+            const gridHelper = new THREE.GridHelper(6, 24, 0x1e293b, 0x0f172a);
+            gridHelper.position.y = -1.65;
+            scene.add(gridHelper);
+
+            heartGroup = new THREE.Group();
+            scene.add(heartGroup);
+
+            // Construir corazón inicial y flechas
+            buildOctetTrussHeart(gridResolution);
+            buildBloodFlowArrows();
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        window.setCameraView = function(view) {
+            if (view === 'front') {
+                camera.position.set(0.2, 0.1, 4.3);
+            } else if (view === 'top') {
+                camera.position.set(0.0, 4.4, 0.4);
+            } else if (view === 'side') {
+                camera.position.set(4.3, 0.2, 0.0);
+            }
+            controls.target.set(0, 0, 0);
+            controls.update();
+        };
+
+        function showToast(msg) {
+            const box = document.getElementById('toast-box');
+            box.textContent = msg;
+            box.classList.remove('hidden');
+            clearTimeout(window.toastTimer);
+            window.toastTimer = setTimeout(() => {
+                box.classList.add('hidden');
+            }, 4000);
+        }
+
+        // Configurar Listeners de Interfaz
+        function setupUIListeners() {
+            // Play / Pause
+            document.getElementById('btn-play-pause').addEventListener('click', () => {
+                isPlaying = !isPlaying;
+                document.getElementById('play-icon').textContent = isPlaying ? '⏸' : '▶';
+                document.getElementById('play-text').textContent = isPlaying ? 'Pausar' : 'Reanudar';
+            });
+
+            // Sonido Lub-Dub
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                initAudio();
+                soundEnabled = !soundEnabled;
+                document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+                document.getElementById('sound-text').textContent = soundEnabled ? 'Silenciar' : 'Activar Sonido';
+                document.getElementById('audio-status').textContent = soundEnabled ? 'Audio Activo' : 'Silenciado';
+            });
+
+            // Slider BPM
+            document.getElementById('slider-bpm').addEventListener('input', (e) => {
+                bpm = parseInt(e.target.value, 10);
+                document.getElementById('val-bpm').textContent = `${bpm} BPM`;
+                document.getElementById('bpm-display').textContent = bpm;
+            });
+
+            // Slider Grosor Puntales
+            document.getElementById('slider-thickness').addEventListener('input', (e) => {
+                strutThicknessScale = parseFloat(e.target.value);
+                document.getElementById('val-thickness').textContent = `${strutThicknessScale.toFixed(1)}x`;
+                const step = (1.65 * 2) / gridResolution;
+                createInstancedMeshes(step);
+            });
+
+            // Slider Densidad Octet
+            document.getElementById('slider-density').addEventListener('input', (e) => {
+                gridResolution = parseInt(e.target.value, 10);
+                const label = gridResolution <= 8 ? 'Baja' : (gridResolution <= 12 ? 'Media' : 'Alta');
+                document.getElementById('val-density').textContent = `${label} (${gridResolution})`;
+                buildOctetTrussHeart(gridResolution);
+            });
+
+            // Toggles de visualización
+            document.getElementById('toggle-arrows').addEventListener('change', (e) => {
+                showArrows = e.target.checked;
+                if (arrowsGroup) arrowsGroup.visible = showArrows;
+            });
+
+            document.getElementById('toggle-cutaway').addEventListener('change', (e) => {
+                cutawayMode = e.target.checked;
+                buildOctetTrussHeart(gridResolution);
+            });
+
+            document.getElementById('toggle-nodes').addEventListener('change', (e) => {
+                showNodes = e.target.checked;
+                if (nodesMesh) nodesMesh.visible = showNodes;
+            });
+
+            // Exportar STL y README
+            document.getElementById('btn-export-stl').addEventListener('click', exportHeartToBinarySTL);
+            document.getElementById('btn-export-readme').addEventListener('click', exportGitHubReadme);
+
+            // Toggle panel en móvil
+            document.getElementById('toggle-panel-btn').addEventListener('click', () => {
+                const panel = document.getElementById('control-panel');
+                panel.classList.toggle('hidden');
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 11. BUCLE PRINCIPAL DE ANIMACIÓN (60 FPS)
+         * ============================================================================
+         */
+        function animate(now) {
+            requestAnimationFrame(animate);
+
+            const dt = (now - lastFrameTime) / 1000;
+            lastFrameTime = now;
+
+            if (isPlaying) {
+                const beatsPerSec = bpm / 60.0;
+                const prevPhase = cardiacPhase;
+                cardiacPhase = (cardiacPhase + dt * beatsPerSec) % 1.0;
+
+                // Reiniciar disparadores de sonido en cada nuevo ciclo
+                if (cardiacPhase < prevPhase) {
+                    s1Triggered = false;
+                    s2Triggered = false;
+                }
+
+                // Disparar sonido S1 ("Lub") al inicio de la sístole ventricular
+                if (cardiacPhase >= 0.20 && !s1Triggered) {
+                    playHeartSound('lub');
+                    s1Triggered = true;
+                }
+
+                // Disparar sonido S2 ("Dub") al cierre de válvulas semilunares
+                if (cardiacPhase >= 0.46 && !s2Triggered) {
+                    playHeartSound('dub');
+                    s2Triggered = true;
+                }
+
+                // Calcular curvas de contracción fisiológica
+                // 1. Contracción auricular (pico en phase = 0.12)
+                const atrialPulse = Math.exp(-Math.pow((cardiacPhase - 0.12) / 0.055, 2));
+                
+                // 2. Contracción ventricular (pico en phase = 0.28)
+                const ventricularPulse = Math.exp(-Math.pow((cardiacPhase - 0.28) / 0.085, 2));
+
+                // Actualizar indicador textual de fase
+                const phaseEl = document.getElementById('phase-indicator');
+                if (cardiacPhase >= 0.18 && cardiacPhase <= 0.45) {
+                    phaseEl.textContent = 'SÍSTOLE (Eyección)';
+                    phaseEl.className = 'text-xs sm:text-sm font-semibold text-rose-400 mono';
+                } else {
+                    phaseEl.textContent = 'DIÁSTOLE (Llenado)';
+                    phaseEl.className = 'text-xs sm:text-sm font-semibold text-sky-400 mono';
+                }
+
+                updateLatticeTransforms(atrialPulse, ventricularPulse);
+                updateBloodArrows(cardiacPhase);
+                drawECG(cardiacPhase);
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // Arrancar aplicación al cargar la ventana
+        window.onload = function () {
+            initThreeJS();
+            setupUIListeners();
+            animate(performance.now());
+        };
+    </script>
+</body>
+</html>
+```
