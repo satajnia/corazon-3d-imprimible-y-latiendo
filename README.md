@@ -1,4 +1,6 @@
 # 🫀 CardioLattice 3D — Corazón Humano en Malla Octet-Truss
+🚀 [Ver en GitHub Pages](https://satajnia.github.io/corazon-3d-imprimible-y-latiendo/)<img width="503" height="26" alt="image" src="https://github.com/user-attachments/assets/4dff2a5c-4c75-4bc6-88a2-3b1417ddc2b0" />
+
 
 Simulación interactiva en 3D de un corazón humano latiendo construido mediante una **estructura reticular espacial Octet-Truss** (celda cúbica centrada en las caras FCC con conectividad de 12 vecinos), con síntesis de sonido cardíaco en tiempo real (*Lub-Dub*), visualización de flujo sanguíneo y exportación directa a **STL** para impresión 3D.
 
